@@ -46,6 +46,7 @@ The server provides the following ArgoCD management tools:
 ### Application Management
 - `list_applications`: List and filter all applications
 - `get_application`: Get detailed information about a specific application
+- `get_application_events`: Get events for a specific application
 - `create_application`: Create a new application
 - `update_application`: Update an existing application
 - `delete_application`: Delete an application
@@ -54,6 +55,7 @@ The server provides the following ArgoCD management tools:
 ### Resource Management
 - `get_application_resource_tree`: Get the resource tree for a specific application
 - `get_application_managed_resources`: Get managed resources for a specific application
+- `get_resources`: Get manifests for resources managed by an application
 - `get_application_workload_logs`: Get logs for application workloads (Pods, Deployments, etc.)
 - `get_resource_events`: Get events for resources managed by an application
 - `get_resource_actions`: Get available actions for resources
@@ -340,6 +342,18 @@ In stateless mode:
 - `GET /mcp` and `DELETE /mcp` return `405 Method Not Allowed` (session-level SSE and termination are not supported)
 
 This mode is recommended for Kubernetes deployments with Horizontal Pod Autoscaling (HPA) where network-level sticky sessions are not available.
+
+### JSON Response Mode
+
+By default, the HTTP transport answers each tool call with a Server-Sent Events (SSE) stream: the response arrives as an event on a stream that the server closes once it is sent. To reply with a single JSON body (`Content-Type: application/json`) instead, start the server with the `--json-response` flag:
+
+```bash
+node dist/index.js http --stateless --json-response
+```
+
+This matters for tools with large responses such as `list_applications`, which can return several megabytes on a big ArgoCD instance. The Python `mcp` SDK v2 client rejects any single SSE event larger than 1 MiB by default (`max_sse_event_size`) and fails the call with `SSE stream failed: Server-sent event exceeded the 1048576 byte limit`. JSON responses are not subject to that limit.
+
+`--json-response` requires `--stateless`, and the server refuses to start without it. In session mode the SDK keeps every finished response in memory until the session ends, and closing a session while a tool call is running leaves that call's request unanswered.
 
 ## For Development
 
