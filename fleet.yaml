@@ -78,8 +78,8 @@ mcps:
     image: ghcr.io/containers/kubernetes-mcp-server:v0.0.66
   - name: mcp-victoriametrics
     upstream: https://github.com/VictoriaMetrics/mcp-victoriametrics
-    ref: v1.22.0
-    commit: "c21db3cde07c9a9cf36ed1d6eb519f1aa394ceb8"
+    ref: v1.23.0
+    commit: "e8003cb922dccdc81b0aa6c1ad2fec10aa05215f"
     build: false
     image: ghcr.io/victoriametrics/mcp-victoriametrics:v1.20.2
 # navidrome-mcp: add when needed (Blakeem/Navidrome-MCP)

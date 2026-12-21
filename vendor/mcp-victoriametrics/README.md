@@ -138,9 +138,11 @@ MCP Server for VictoriaMetrics is configured via environment variables:
 | `VM_INSTANCE_HEADERS`                    | Custom HTTP headers to send with requests (comma-separated key=value pairs)                                                                                                                                                                                         | No       | -                                                                                                 | -                      |
 | `VM_INSTANCE_CA_CERT`                    | PEM-encoded CA certificate(s) to verify the TLS certificates of VictoriaMetrics and the VictoriaMetrics Cloud API with, instead of the system CA bundle. Useful when mounting a CA file is not possible. Literal `\n` sequences are treated as newlines. Cannot be used with `VM_INSTANCE_CA_CERT_FILE` | No | - | - |
 | `VM_INSTANCE_CA_CERT_FILE`               | Path to a file with PEM-encoded CA certificate(s) to verify the TLS certificates of VictoriaMetrics and the VictoriaMetrics Cloud API with, instead of the system CA bundle. The file is re-read automatically, so CA rotation does not need a restart. Cannot be used with `VM_INSTANCE_CA_CERT` | No | - | - |
+| `VM_INSTANCE_INSECURE_SKIP_VERIFY`       | Disable TLS certificate verification for requests to VictoriaMetrics and the VictoriaMetrics Cloud API. **Warning: insecure, use only in development/testing environments, never in production.** Cannot be used with `VM_INSTANCE_CA_CERT` or `VM_INSTANCE_CA_CERT_FILE`. | No | `false` | `true`, `false` |
 | `MCP_PASSTHROUGH_HEADERS`                | HTTP header names to forward from incoming MCP requests to VictoriaMetrics (comma-separated list). Overrides `VM_INSTANCE_HEADERS` on collision. Only applies in `sse`/`http` modes.                                                                                | No | - | - |
 | `VM_DEFAULT_TENANT_ID`                   | Default tenant ID for cluster mode. Format: `accountID` or `accountID:projectID` (32-bit integers). See [VictoriaMetrics cluster docs](https://docs.victoriametrics.com/cluster-victoriametrics/#multitenancy)                                                      | No                                     | `0`                                                                                               | -                      |
 | `VMC_API_KEY`                            | [API key from VictoriaMetrics Cloud Console](https://docs.victoriametrics.com/victoriametrics-cloud/api/)                                                                                                                                                           | No                                     | -                                                                                                 | -                      |
+| `VMC_CACHE_TTL`                          | How long deployment access tokens and deployment details from VictoriaMetrics Cloud API are cached. A revoked API key or a rotated access token can keep working for up to this time; a token rejected by the deployment with `401` is fetched again on the next call. Once a cached entry expires, tools fail while VictoriaMetrics Cloud API is unavailable, even if the deployment itself is healthy. `0` means the default. | No                                     | `1m`                                                                                              | -                      |
 | `MCP_SERVER_MODE`                        | Server operation mode. See [Modes](#modes) for details.                                                                                                                                                                                                             | No                                     | `stdio`                                                                                           | `stdio`, `sse`, `http` |
 | `MCP_LISTEN_ADDR`                        | Address for SSE or HTTP server to listen on                                                                                                                                                                                                                         | No                                     | `localhost:8080`                                                                                  | -                      |
 | `MCP_DISABLED_TOOLS`                     | Comma-separated list of tools to disable                                                                                                                                                                                                                            | No                                     | 'export,flags,metric_relabel_debug,downsampling_filters_debug,retention_filters_debug,test_rules' | -                      |
@@ -619,7 +621,7 @@ Tools:
 |------------------------------|--------------------------------------------------------|:------------------:|
 | `active_queries`             | Active queries                                         |         ✅         |
 | `alerts`                     | List of alerts                                         |         ✅         |
-| `documentation`              | Search documentation resources                         |         ✅         |
+| `documentation`              | Search VictoriaMetrics documentation                   |         ✅         |
 | `downsampling_filters_debug` | Downsampling filters debugger                          |         ❌         |
 | `explain_query`              | Explain Query                                          |         ✅         |
 | `export`                     | Export time series                                     |         ❌         |
@@ -831,6 +833,19 @@ This is the main source of resource usage. To reduce it, add `documentation` to 
 ### How to use one MCP server instance for several VictoriaMetrics instances?
 
 You can use `MCP_PASSTHROUGH_HEADERS` parameter in the MCP Server together with [Header-based routing in vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/#routing-by-header) to route MCP calls between instances based on HTTP header values from your MCP client config.  
+
+### How to connect to a cluster behind a proxy that sets the tenant from a JWT?
+
+Proxies such as [vmgateway](https://docs.victoriametrics.com/victoriametrics/vmgateway/) with `-enable.auth` or [vmauth JWT token auth proxy](https://docs.victoriametrics.com/victoriametrics/vmauth/#jwt-token-auth-proxy) take the tenant from the token and add the `/select/<tenant>/prometheus` prefix themselves, so they expect requests in the single-node format.
+Set `VM_INSTANCE_TYPE` to `single` and pass the JWT in `VM_INSTANCE_BEARER_TOKEN`:
+
+```bash
+export VM_INSTANCE_TYPE="single"
+export VM_INSTANCE_ENTRYPOINT="http://<vmgateway>:8431"  # or the vmauth URL including the path prefix routed to vmselect, e.g. https://<vmauth>/select
+export VM_INSTANCE_BEARER_TOKEN="<JWT>"
+```
+
+The tenant is taken from the token, so the `tenant` tool argument and the `tenants` tool are not available.
 
 ## Roadmap
 

@@ -1,15 +1,16 @@
 module github.com/VictoriaMetrics/mcp-victoriametrics
 
-go 1.27.4
+go 1.27.5
 
 require (
-	github.com/VictoriaMetrics/VictoriaMetrics v1.156.0
+	github.com/VictoriaMetrics/VictoriaMetrics v1.158.0
 	github.com/VictoriaMetrics/metrics v1.45.0
 	github.com/VictoriaMetrics/metricsql v0.87.6
-	github.com/VictoriaMetrics/victoriametrics-cloud-api-go v0.4.0
-	github.com/blevesearch/bleve/v2 v2.6.3
-	github.com/mark3labs/mcp-go v1.6.0
-	github.com/tmc/langchaingo v0.1.15
+	github.com/VictoriaMetrics/victoriametrics-cloud-api-go v0.5.0
+	github.com/blevesearch/bleve/v2 v2.6.4
+	github.com/mark3labs/mcp-go v1.8.0
+	github.com/tmc/langchaingo v0.1.16
+	golang.org/x/sync v0.25.0
 	gopkg.in/yaml.v2 v2.4.0
 )
 
@@ -43,7 +44,7 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cheggaaa/pb/v3 v3.3.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
-	github.com/dlclark/regexp2 v1.11.5 // indirect
+	github.com/dlclark/regexp2 v1.12.0 // indirect
 	github.com/fatih/color v1.19.0 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/google/jsonschema-go v0.4.2 // indirect
@@ -72,10 +73,10 @@ require (
 	gitlab.com/golang-commonmark/markdown v0.0.0-20211110145824-bf3e522c626a // indirect
 	gitlab.com/golang-commonmark/mdurl v0.0.0-20191124015652-932350d1cb84 // indirect
 	gitlab.com/golang-commonmark/puny v0.0.0-20191124015043-9f83538fa04f // indirect
-	go.etcd.io/bbolt v1.4.3 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	go.etcd.io/bbolt v1.5.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )

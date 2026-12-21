@@ -17,6 +17,7 @@ import (
 const (
 	toolsDisabledByDefault = "export,flags,metric_relabel_debug,downsampling_filters_debug,retention_filters_debug,test_rules"
 	defaultMaxResponseSize = 16 * 1024 * 1024
+	defaultCloudCacheTTL   = time.Minute
 )
 
 type Config struct {
@@ -28,6 +29,7 @@ type Config struct {
 	disabledTools              map[string]bool
 	apiKey                     string
 	apiBaseURL                 string
+	cloudCacheTTL              time.Duration
 	heartbeatInterval          time.Duration
 	stateless                  bool
 	disableLocalhostProtection bool
@@ -38,6 +40,7 @@ type Config struct {
 	defaultTenantID            string
 	authToken                  string
 	instructionsOverride       string
+	insecureSkipVerify         bool
 
 	// Logging configuration
 	logFormat string
@@ -148,6 +151,16 @@ func InitConfig() (*Config, error) {
 		}
 	}
 
+	insecureSkipVerify := false
+	insecureSkipVerifyStr := os.Getenv("VM_INSTANCE_INSECURE_SKIP_VERIFY")
+	if insecureSkipVerifyStr != "" {
+		var err error
+		insecureSkipVerify, err = strconv.ParseBool(insecureSkipVerifyStr)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse VM_INSTANCE_INSECURE_SKIP_VERIFY: %w", err)
+		}
+	}
+
 	logFormat := strings.ToLower(os.Getenv("MCP_LOG_FORMAT"))
 	if logFormat == "" {
 		logFormat = "text"
@@ -163,6 +176,23 @@ func InitConfig() (*Config, error) {
 	if logLevel != "debug" && logLevel != "info" && logLevel != "warn" && logLevel != "error" {
 		return nil, fmt.Errorf("MCP_LOG_LEVEL must be 'debug', 'info', 'warn' or 'error'")
 	}
+
+	cloudCacheTTL := defaultCloudCacheTTL
+	cloudCacheTTLStr := os.Getenv("VMC_CACHE_TTL")
+	if cloudCacheTTLStr != "" {
+		ttl, err := time.ParseDuration(cloudCacheTTLStr)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse VMC_CACHE_TTL: %w", err)
+		}
+		if ttl < 0 {
+			return nil, fmt.Errorf("VMC_CACHE_TTL must be non-negative")
+		}
+		// Zero means the default: the cache cannot be disabled.
+		if ttl > 0 {
+			cloudCacheTTL = ttl
+		}
+	}
+
 	result := &Config{
 		serverMode:                 strings.ToLower(os.Getenv("MCP_SERVER_MODE")),
 		listenAddr:                 os.Getenv("MCP_LISTEN_ADDR"),
@@ -172,6 +202,7 @@ func InitConfig() (*Config, error) {
 		disabledTools:              disabledToolsMap,
 		apiKey:                     os.Getenv("VMC_API_KEY"),
 		apiBaseURL:                 os.Getenv("VMC_API_BASE_URL"),
+		cloudCacheTTL:              cloudCacheTTL,
 		heartbeatInterval:          heartbeatInterval,
 		stateless:                  stateless,
 		disableLocalhostProtection: disableLocalhostProtection,
@@ -181,6 +212,7 @@ func InitConfig() (*Config, error) {
 		passthroughHeaders:         passthroughHeaders,
 		authToken:                  os.Getenv("MCP_AUTH_TOKEN"),
 		instructionsOverride:       strings.TrimSpace(os.Getenv("MCP_INSTRUCTIONS_OVERRIDE")),
+		insecureSkipVerify:         insecureSkipVerify,
 		logFormat:                  logFormat,
 		logLevel:                   logLevel,
 		defaultTenantID:            "0",
@@ -227,9 +259,12 @@ func InitConfig() (*Config, error) {
 	if u, err := url.Parse(caCertFile); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
 		return nil, fmt.Errorf("VM_INSTANCE_CA_CERT_FILE must be a local file path, got URL %q", caCertFile)
 	}
+	if insecureSkipVerify && (caCert != "" || caCertFile != "") {
+		return nil, fmt.Errorf("VM_INSTANCE_INSECURE_SKIP_VERIFY cannot be used with VM_INSTANCE_CA_CERT or VM_INSTANCE_CA_CERT_FILE")
+	}
 	result.httpClient = http.DefaultClient
-	if caCert != "" || caCertFile != "" {
-		result.httpClient, err = newHTTPClientWithCA(caCert, caCertFile)
+	if caCert != "" || caCertFile != "" || insecureSkipVerify {
+		result.httpClient, err = newHTTPClientWithTLS(caCert, caCertFile, insecureSkipVerify)
 		if err != nil {
 			return nil, err
 		}
@@ -259,13 +294,13 @@ func InitConfig() (*Config, error) {
 	return result, nil
 }
 
-// newHTTPClientWithCA returns an HTTP client that verifies server certificates
-// against the PEM-encoded CA certificates from caCert or caCertFile
-// instead of the system root CAs.
+// newHTTPClientWithTLS returns an HTTP client with custom certificate verification settings:
+// it trusts the PEM-encoded CA certificates from caCert or caCertFile instead of
+// the system root CAs, or skips verification if insecureSkipVerify is set.
 //
 // caCertFile is re-read at most once per second, so a rotated CA is picked up
 // without a restart.
-func newHTTPClientWithCA(caCert, caCertFile string) (*http.Client, error) {
+func newHTTPClientWithTLS(caCert, caCertFile string, insecureSkipVerify bool) (*http.Client, error) {
 	// Some environments only accept single-line env var values,
 	// so literal "\n" sequences are treated as newlines.
 	if !strings.Contains(caCert, "\n") {
@@ -273,8 +308,9 @@ func newHTTPClientWithCA(caCert, caCertFile string) (*http.Client, error) {
 	}
 	opts := &promauth.Options{
 		TLSConfig: &promauth.TLSConfig{
-			CA:     caCert,
-			CAFile: caCertFile,
+			CA:                 caCert,
+			CAFile:             caCertFile,
+			InsecureSkipVerify: insecureSkipVerify,
 		},
 	}
 	ac, err := opts.NewConfig()
@@ -365,9 +401,16 @@ func (c *Config) MaxResponseSize() int64 {
 
 // HTTPClient returns the client for requests to VictoriaMetrics and the VictoriaMetrics Cloud API.
 // It trusts the CA certificates from VM_INSTANCE_CA_CERT or VM_INSTANCE_CA_CERT_FILE
-// when one of them is set, and is http.DefaultClient otherwise.
+// when one of them is set. VM_INSTANCE_INSECURE_SKIP_VERIFY disables certificate
+// verification. Without TLS overrides, it returns http.DefaultClient.
 func (c *Config) HTTPClient() *http.Client {
 	return c.httpClient
+}
+
+// InsecureSkipVerify reports whether TLS certificate verification is disabled
+// for requests to VictoriaMetrics and the VictoriaMetrics Cloud API.
+func (c *Config) InsecureSkipVerify() bool {
+	return c.insecureSkipVerify
 }
 
 func (c *Config) CustomHeaders() map[string]string {
@@ -398,4 +441,10 @@ func (c *Config) AuthToken() string {
 // Empty means the default instructions are used.
 func (c *Config) InstructionsOverride() string {
 	return c.instructionsOverride
+}
+
+// CloudCacheTTL returns how long deployment access tokens and deployment details
+// from the VictoriaMetrics Cloud API are cached. It is always positive.
+func (c *Config) CloudCacheTTL() time.Duration {
+	return c.cloudCacheTTL
 }
